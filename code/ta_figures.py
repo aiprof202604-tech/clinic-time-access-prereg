@@ -2,7 +2,7 @@
 
 Usage: python ta_figures.py OUTDIR
 Inputs (written by ta_confirm.py): results_json/primary.json, results_json/h3.json,
-primary_state.npz, mesh_cells.npz in ta_core.ROOT. Figures are 7.2 in wide at 400 dpi.
+primary_state.npz, mesh_cells_gc.npz in ta_core.ROOT. Figures are 7.2 in wide at 400 dpi.
 """
 import os, sys, json
 import numpy as np, pandas as pd
@@ -41,13 +41,13 @@ def figure1(out):
     b.plot(byk.k, byk.bb * 100, '--', color=ORANGE, lw=1.2, label='beta-binomial')
     b.set_xlabel('Clinics within 4 km (k)'); b.set_ylabel('Daytime slots with all\nk clinics closed (%)')
     b.set_title('Extra clinics count for less'); b.legend(loc='upper right'); b.set_xlim(0.5, 21); b.set_ylim(0, 40)
-    letter(a, 'a'); letter(b, 'b')
+    letter(a, 'A'); letter(b, 'B')
     fig.savefig(f"{out}/Figure1.png"); plt.close(fig)
 
 
 def figure2(out):
     z = np.load(f"{ROOT}/primary_state.npz"); slot, k = z['slot'], z['k']
-    m = np.load(f"{ROOT}/mesh_cells.npz"); w, lat, lon = m['pop'], m['lat'], m['lon']
+    m = np.load(f"{ROOT}/mesh_cells_gc.npz"); w, lat, lon = m['pop'], m['lat'], m['lon']
     WIN = np.array(tc.WIN); st = k > 0; Gc = 1 - slot[:, WIN].mean(1)
     res, x0, x1, y0, y1 = 0.05, 128.5, 146.0, 30.5, 45.6
     ix = ((lon - x0) / res).astype(int); iy = ((lat - y0) / res).astype(int); nx = int((x1 - x0) / res); ny = int((y1 - y0) / res)
@@ -66,14 +66,14 @@ def figure2(out):
     for sp in a.spines.values(): sp.set_visible(False)
     cax = a.inset_axes([0.55, 0.08, 0.4, 0.035]); cb = fig.colorbar(im, cax=cax, orientation='horizontal'); cb.set_ticks([0, 20, 40, 60])
     cb.set_label('Daytime slots without\nan open clinic (%)', fontsize=7)
-    a.set_title('   Where open hours leave gaps')
-    a.text(0.02, 0.97, 'grey: no clinic within 4 km', transform=a.transAxes, fontsize=7, va='top', color='#4D4D4D')
+    a.set_title('    Where open hours leave gaps')
+    a.text(0.02, 0.97, 'grey: no clinic within\n4 km at any time', transform=a.transAxes, fontsize=7, va='top', color='#4D4D4D')
     b.plot(np.arange(1, 11), g, 'o-', color=BLUE, ms=3.5, lw=1.2)
     b.set_xticks([1, 4, 7, 10]); b.set_xticklabels([f'{i}\n({med[i - 1]:.0f})' for i in (1, 4, 7, 10)])
     b.set_xlabel('Cell population decile\n(median residents per 500 m cell)')
     b.set_ylabel('Mon–Sat 09:00–17:30 slots with no\nopen clinic within 4 km (%)'); b.set_ylim(0, 33); b.margins(x=0.06)
     b.set_title('Sparse areas lose more hours')
-    letter(a, 'a', dx=0.0); letter(b, 'b')
+    letter(a, 'A', dx=-0.03); letter(b, 'B')
     fig.savefig(f"{out}/Figure2.png"); plt.close(fig)
 
 

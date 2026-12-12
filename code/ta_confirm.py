@@ -34,7 +34,7 @@ _M = None
 def mesh():
     global _M
     if _M is None:
-        c = f"{ROOT}/mesh_cells.npz"
+        c = f"{ROOT}/mesh_cells_gc.npz"
         if os.path.exists(c):
             z = np.load(c); _M = {k: z[k] for k in z.files}
         else:
@@ -111,14 +111,14 @@ def merge(a, b):
 
 def neighbours(F, r, tag):
     """CSR neighbour lists of clinics within r km of each cell (cached)."""
-    cache = f"{ROOT}/nb_{tag}_{r}.npz"
+    cache = f"{ROOT}/nbgc_{tag}_{r}.npz"  # great-circle (D-09)
     if os.path.exists(cache):
         z = np.load(cache); return z['ptr'], z['ind']
     P = mesh()['P']; tree = cKDTree(tc.km(F['C'][:, 0], F['C'][:, 1]))
     ptr = np.zeros(len(P) + 1, np.int64); parts = []
     step = 50000 if r <= 4 else 5000  # Python neighbour lists are large at long radii: small chunks
     for a in range(0, len(P), step):
-        nb = tree.query_ball_point(P[a:a + step], r)
+        nb = tree.query_ball_point(P[a:a + step], tc.chord(r))
         ln = np.fromiter((len(x) for x in nb), np.int64, len(nb)); ptr[a + 1:a + 1 + len(nb)] = ln
         parts.append(np.fromiter((j for x in nb for j in x), np.int32, int(ln.sum()))); del nb
         if (a // step) % max(1, 50000 // step) == 0: log(f'  neighbours {tag} r={r}: {min(a + step, len(P))}/{len(P)}')
@@ -166,7 +166,7 @@ def slot_access(F, ptr, ind, O=None):
 # ------------------------------------------------------------------ statistics
 def cell_cluster(Fall):
     """Municipality of the nearest clinic (any department) for each cell: bootstrap cluster."""
-    c = f"{ROOT}/cell_muni2.npy"
+    c = f"{ROOT}/cell_muni_gc.npy"
     if os.path.exists(c): return np.load(c, allow_pickle=True)
     P = mesh()['P']; tree = cKDTree(tc.km(Fall['C'][:, 0], Fall['C'][:, 1]))
     _, j = tree.query(P); cm = Fall['muni'][j]; np.save(c, cm); return cm
@@ -331,7 +331,7 @@ def keff(h3res, F):
     a = p * (1 - rho) / rho; b = q * (1 - rho) / rho
     model = {kk: float((betaln(a, b + kk) - betaln(a, b)) / np.log(q)) for kk in (2, 5, 10, 20, 50, 100, 1000)}
     obs = {r['k']: float(np.log(r['obs']) / np.log(q)) for r in h3res['byk'] if r['k'] in (2, 5, 10, 20)}
-    return dict(p_open_W=p, keff_model=model, keff_obs=obs, limit_note='k_eff bounded as k -> inf for rho > 0')
+    return dict(p_open_W=p, keff_model=model, keff_obs=obs, limit_note='k_eff grows without bound but only logarithmically in k for rho > 0 (D-08)')
 
 
 # ------------------------------------------------------------------ tasks
@@ -588,16 +588,28 @@ def T_verify():
         pp = rng.uniform(.02, .98); rr = rng.uniform(.001, .9); a = pp * (1 - rr) / rr; b = (1 - pp) * (1 - rr) / rr
         for kk in range(1, 31):
             err = max(err, abs(np.exp(betaln(a, b + kk) - betaln(a, b)) - np.prod([(b + i) / (a + b + i) for i in range(kk)])))
-    pp, rr = 0.534, 0.062; a = pp * (1 - rr) / rr; b = (1 - pp) * (1 - rr) / rr
+    h3r = load('h3'); pp, rr = h3r['keff']['p_open_W'], h3r['rho_full']; a = pp * (1 - rr) / rr; b = (1 - pp) * (1 - rr) / rr
     P = rng.beta(a, b, 400000); sim = {}
     for kk in (2, 5, 10, 20):
         sim[kk] = dict(simulated=float((rng.binomial(kk, P) == 0).mean()), formula=float(np.exp(betaln(a, b + kk) - betaln(a, b))))
     q = 1 - pp
     keff = {kk: float((betaln(a, b + kk) - betaln(a, b)) / np.log(q)) for kk in (10, 100, 1000, 10000, 100000)}
-    return dict(identity_max_abs_error=float(err), sim=sim, keff_large_k=keff, alpha=float(a),
+    return dict(identity_max_abs_error=float(err), sim=sim, keff_large_k=keff, alpha=float(a), p=float(pp), rho=float(rr),
                 note='P(all closed) ~ C k^-alpha, so k_eff grows like alpha*log(k)/(-log q): unbounded but logarithmic')
 
 TASKS['verify'] = T_verify
+
+
+def T_final_desc():
+    """Descriptive values quoted in the text that no other task stores."""
+    p = load('primary'); cov = np.array(p['cov_curve']); pm = range(28, 35)
+    lab = lambda d, s: f"{['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d]} {s // 2:02d}:{30 * (s % 2):02d}"
+    d0, s0 = min(((d, s) for d in range(5) for s in pm), key=lambda t: cov[t[0] * 48 + t[1]])
+    return dict(lowest_weekday_afternoon_slot=lab(d0, s0), lowest_weekday_afternoon_cov=float(cov[d0 * 48 + s0]),
+                sun_15=float(cov[6 * 48 + 30]), sat_15=float(cov[5 * 48 + 30]), mon_10=float(cov[20]), mon_19=float(cov[38]),
+                h3_table_cells=None)
+
+TASKS['final_desc'] = T_final_desc
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(TASKS)

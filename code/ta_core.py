@@ -30,8 +30,19 @@ def build_open(hrs, dept_regex, strict=False):
                 if b > 1440 and s1 <= b - 1440 and a <= 1440: O[i, (d + 1) % 7, s] = True
     return ids, O
 
+R_EARTH = 6371.0088  # km, mean earth radius
+
+
 def km(lat, lon):
-    return np.c_[lon * np.cos(np.deg2rad(lat)) * 111.32, lat * 110.57]
+    """3-D Cartesian coordinates (km) on the sphere. Euclidean (chord) distance between these points is a
+    monotone function of great-circle distance; use chord(r) as the query radius for great-circle distance r."""
+    la = np.deg2rad(np.asarray(lat, float)); lo = np.deg2rad(np.asarray(lon, float))
+    return np.c_[R_EARTH * np.cos(la) * np.cos(lo), R_EARTH * np.cos(la) * np.sin(lo), R_EARTH * np.sin(la)]
+
+
+def chord(r):
+    """Chord length (km) for great-circle distance r (km)."""
+    return 2 * R_EARTH * np.sin(r / (2 * R_EARTH))
 
 def mesh_table(cols=('T001142001', 'T001142004', 'T001142019')):
     rows = []
