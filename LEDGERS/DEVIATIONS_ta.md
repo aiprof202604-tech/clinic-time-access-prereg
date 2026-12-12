@@ -50,3 +50,8 @@ Outcomes (per 1,000 residents, 2020 census population):
 Covariates: share of population aged ≥65 years; log of the population-weighted mean population of 500 m cells (experienced density).
 Model: OLS of each outcome on one exposure plus both covariates, HC3 standard errors, 95% CIs; Spearman correlation reported alongside. Hypotheses: H6 X1→Y1 > 0; H7 X2→Y1 > 0; H8 X1→Y2 > 0; Holm correction across the 3 tests (two-sided α = .05). Exposures and outcomes are standardised (z scores) for reporting.
 Missing clinics: prefecture coverage ratio = clinics in the facility file / general clinics in the MHLW dynamic survey (end of May 2026). Report its range, its Spearman correlation with X1, and H1/H4 recomputed in prefectures with ratio at or above the median.
+
+## D-08 (2026-12-13, before final manuscript)
+1. The first confirmatory run (before D-04) used a cell-to-municipality file built from internal-medicine clinics only (1,758 clusters) and gave H1 99% CI 1.80–2.52, H4 22.70–25.03, H3 gain 0.0046 (row-level likelihood, prefecture of the first clinic within reach). The reproducible pipeline assigns cells to the municipality of the nearest clinic of any department (1,755 clusters) and gives H1 1.77–2.52, H4 22.65–25.08, H3 0.0049; point estimates of H1, H2 and H4 are identical. The article reports the pipeline values and states the first-run values.
+2. The plan (§4) stated that k_eff is bounded as k → ∞ for ρ > 0. This is incorrect: P(all closed) decays like k^(−α), so k_eff grows without bound but only logarithmically in k. The article states the correct behaviour.
+3. The numerical check of the identity and the simulation check are added to the pipeline (task "verify"); figure code is added (code/ta_figures.py).

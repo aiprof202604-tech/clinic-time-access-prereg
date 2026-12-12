@@ -579,6 +579,26 @@ def T_outcome():
 
 TASKS['outcome'] = T_outcome
 
+
+def T_verify():
+    """Numerical check of B(a, b+k)/B(a, b) against its product form, the rho -> 0 limit, a simulation
+    check, and the large-k behaviour of k_eff (D-08)."""
+    rng = np.random.default_rng(SEED); err = 0.0
+    for _ in range(1000):
+        pp = rng.uniform(.02, .98); rr = rng.uniform(.001, .9); a = pp * (1 - rr) / rr; b = (1 - pp) * (1 - rr) / rr
+        for kk in range(1, 31):
+            err = max(err, abs(np.exp(betaln(a, b + kk) - betaln(a, b)) - np.prod([(b + i) / (a + b + i) for i in range(kk)])))
+    pp, rr = 0.534, 0.062; a = pp * (1 - rr) / rr; b = (1 - pp) * (1 - rr) / rr
+    P = rng.beta(a, b, 400000); sim = {}
+    for kk in (2, 5, 10, 20):
+        sim[kk] = dict(simulated=float((rng.binomial(kk, P) == 0).mean()), formula=float(np.exp(betaln(a, b + kk) - betaln(a, b))))
+    q = 1 - pp
+    keff = {kk: float((betaln(a, b + kk) - betaln(a, b)) / np.log(q)) for kk in (10, 100, 1000, 10000, 100000)}
+    return dict(identity_max_abs_error=float(err), sim=sim, keff_large_k=keff, alpha=float(a),
+                note='P(all closed) ~ C k^-alpha, so k_eff grows like alpha*log(k)/(-log q): unbounded but logarithmic')
+
+TASKS['verify'] = T_verify
+
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(TASKS)
     for i, t in enumerate(todo, 1):
