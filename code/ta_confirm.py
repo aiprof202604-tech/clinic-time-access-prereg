@@ -506,6 +506,79 @@ def T_added():
 
 TASKS['added'] = T_added
 
+
+def ols_hc3(y, X):
+    """OLS with HC3 standard errors. X without intercept; returns coef, se, 95% CI for each column."""
+    from scipy import stats
+    Xc = np.column_stack([np.ones(len(y)), X]); n, kx = Xc.shape
+    XtX = np.linalg.inv(Xc.T @ Xc); b = XtX @ Xc.T @ y; e = y - Xc @ b
+    h = np.einsum('ij,jk,ik->i', Xc, XtX, Xc); w = (e / (1 - h)) ** 2
+    V = XtX @ (Xc.T * w) @ Xc @ XtX; se = np.sqrt(np.diag(V)); t = stats.t.ppf(0.975, n - kx)
+    pv = 2 * stats.t.sf(np.abs(b / se), n - kx)
+    return [dict(b=float(b[i]), se=float(se[i]), lo=float(b[i] - t * se[i]), hi=float(b[i] + t * se[i]), p=float(pv[i])) for i in range(kx)]
+
+
+def ndb_outofhours():
+    """Y1: NDB 11th (FY2024, with public-expense receipts) prefecture counts of out-of-hours, holiday,
+    late-night (incl. special out-of-hours and the infant/paediatric versions) add-ons to first-visit,
+    revisit and outpatient-care fees, outpatient only (D-07)."""
+    d = pd.read_excel(f"{tc.R}/outcome/ndb/shosai_pref.xlsx", sheet_name='外来（加算）', header=None)
+    hdr = [str(v) for v in d.iloc[2]]; c0 = hdr.index('01')  # first prefecture column
+    name = d.iloc[:, c0 - 4].astype(str)                       # 診療行為 (name) column
+    sel = name.str.contains('時間外加算|休日加算|深夜加算|夜間加算|時間外特例医療機関加算') & ~name.str.contains('対応加算|夜間・早朝|（入院）')
+    cols = list(range(c0, c0 + 47)); codes = [str(c).zfill(2) for c in d.iloc[2, cols]]
+    assert codes[0] == '01' and codes[-1] == '47', codes
+    tot = pd.to_numeric(d.loc[sel, c0 - 1], errors='coerce')
+    raw = d.loc[sel, cols]
+    nonnum = sorted({str(v) for v in raw.values.ravel() if pd.isna(pd.to_numeric(v, errors='coerce'))})
+    assert set(nonnum) <= {'-', '‐', '－', 'nan', ''}, nonnum  # only suppression marks (<10) may be non-numeric
+    vals = raw.apply(lambda c: pd.to_numeric(c, errors='coerce')).fillna(0).astype(float)
+    assert (vals.sum(1) <= tot + 1e-6).all() and (vals.sum(1) >= 0.999 * tot - 50).all(), 'prefecture sums do not match totals'
+    return dict(zip(codes, vals.sum(0).values.astype(float))), list(name[sel])
+
+
+def T_outcome():
+    from scipy.stats import spearmanr
+    m = mesh(); w = m['pop']; z = np.load(f"{ROOT}/primary_state.npz"); slot, k = z['slot'], z['k']
+    cpref = np.array([c[:2] for c in cell_cluster(facilities(dept='.'))])
+    ev = np.array(sum([tc.sl(d, 18, 21) for d in range(5)], []))
+    g1 = 1 - slot[:, WIN].mean(1); g2 = 1 - slot[:, ev].mean(1)  # cells without static access: all slots closed -> 1
+    prefs = sorted(set(cpref)); rows = []
+    for pcode in prefs:
+        mm = cpref == pcode; ww = w[mm]
+        rows.append(dict(pref=pcode, pop=float(ww.sum()), X1=float(np.average(g1[mm], weights=ww) * 100),
+                         X2=float(np.average(g2[mm], weights=ww) * 100), age65=float(m['p65'][mm].sum() / ww.sum() * 100),
+                         logdens=float(np.log(np.average(ww, weights=ww)))))
+    D = pd.DataFrame(rows).set_index('pref')
+    y1, names = ndb_outofhours(); D['Y1'] = pd.Series(y1) / D['pop'] * 1000
+    zs = lambda v: (v - v.mean()) / v.std(ddof=1)
+    res = {}
+    for hname, x, y in (('H6_X1_Y1', 'X1', 'Y1'), ('H7_X2_Y1', 'X2', 'Y1')):
+        dd = D.dropna(subset=[x, y]); coef = ols_hc3(zs(dd[y]).values, np.column_stack([zs(dd[x]), zs(dd['age65']), zs(dd['logdens'])]))
+        rho, pr = spearmanr(dd[x], dd[y])
+        res[hname] = dict(n=int(len(dd)), beta_std=coef[1], age65=coef[2], logdens=coef[3], spearman=float(rho), spearman_p=float(pr))
+    ps = sorted([(res[h]['beta_std']['p'], h) for h in res]); mtests = 3  # Holm over the 3 planned tests (H8 counted)
+    run = 0.0
+    for j, (pv, h) in enumerate(ps):
+        run = max(run, min(1.0, (mtests - j) * pv)); res[h]['p_holm'] = float(run)
+    res['H8_X1_Y2'] = 'not run: FDMA file not reachable from this environment'
+    # missing clinics
+    cnt = json.load(open(f"{tc.R}/outcome/mhlw/clinics_by_pref_202605.json"))
+    fac = tc.readzip(f"{tc.R}/navii/02-1_clinic_facility_info_20260601.zip").drop_duplicates('ID')
+    nf = fac['都道府県コード'].astype(str).str.zfill(2).value_counts()
+    D['coverage'] = [nf.get(pc, 0) / cnt[pc]['clinics'] * 100 for pc in D.index]
+    rho, pr = spearmanr(D['coverage'], D['X1'])
+    hi = D.index[D['coverage'] >= D['coverage'].median()]; mm = np.isin(cpref, hi)
+    parts = h1h4_parts(slot[mm], (k > 0)[mm], w[mm]); h1, h4 = h1h4_from({kk: v.sum() for kk, v in parts.items()})
+    res['missing'] = dict(coverage_min=float(D['coverage'].min()), coverage_max=float(D['coverage'].max()),
+                          coverage_median=float(D['coverage'].median()), spearman_cov_X1=float(rho), p=float(pr),
+                          prefs_hi=int(len(hi)), H1_hi=float(h1), H4_hi=float(h4))
+    res['addon_items'] = names; res['table'] = D.reset_index().to_dict('records')
+    res['Y1_national_per1000'] = float(sum(y1.values()) / D['pop'].sum() * 1000)
+    return res
+
+TASKS['outcome'] = T_outcome
+
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(TASKS)
     for i, t in enumerate(todo, 1):
