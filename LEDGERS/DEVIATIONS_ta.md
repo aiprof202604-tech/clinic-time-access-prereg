@@ -14,3 +14,13 @@ The official data dictionary (MHLW 医療情報ネット オープンデータ�
 
 ## D-03 (2026-12-12, post hoc sensitivity S5; not preregistered)
 Figure inspection after the confirmatory runs showed small non-zero night-time coverage. The hours file contains a few internal-medicine sessions with start = end or with a span of 12 h or more (e.g. 19:00–07:00; about 0.1-0.3 % of day-sessions). The primary analysis keeps them as published. Post hoc sensitivity S5 drops these sessions and recomputes H1, H4 and mean G_W. S5 is reported as post hoc.
+
+## D-04 (2026-12-12, after an internal mock review; written before the analyses below were run)
+Corrections and disclosures:
+1. Count correction to D-01: 51,518 − 49,670 = 1,848 clinics were excluded (not 1,858). The inclusion rule as coded is "at least one half-hour slot fully covered by a parsable session".
+2. H1 and H4 were computed as specified in §3/§5 (G = static coverage − slot coverage on the whole population); the manuscript will define G this way.
+3. H2 is computed over cells with k ≥ 2 clinics within r, as §3 specifies; the permutation P value is (1 + #{null ≥ observed}) / (1 + 500).
+4. H3 interval: §5 specified "interval by bootstrap"; the analysis reported the 0.5–99.5 percentiles over the 50 splits. This is a deviation. A municipality-cluster bootstrap of the per-split test log-likelihood difference (one split, 2,000 replicates) will be added.
+5. k_eff will be reported as specified in §4 (k_eff = log P / log(1 − p), with p the national open share in W); the slot-specific comparison used in draft 1 is reported as secondary and labelled as such.
+Preregistered analyses not yet run, to be run now: H5 (H1–H4 on 2024-12-01, plus H2 and H3), 2025-06-01 and 2025-12-01 snapshots (H1, H4), S2 hospital outpatient internal-medicine departments added, S4 reception times, data-currency descriptive (unchanged weekly schedules across the four snapshots), holiday coverage (descriptive).
+Post hoc (exploratory, labelled as such): E1 general internal medicine only (department name exactly 内科); E2 synchrony null permuting within municipality; E3 beta-binomial ρ fitted by k band (2–4, 5–8, 9–20, 21–50) and all-closed share for k > 20; E4 H4 within strata of k (1, 2–4, ≥5); E5 counterfactual staggering of Thursday-afternoon half days to a random other weekday afternoon within municipality (20 draws); E6 completeness: clinics with usable hours vs all clinics in the facility file.
