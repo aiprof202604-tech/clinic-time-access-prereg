@@ -61,3 +61,12 @@ The projection in ta_core.km() (x = longitude × cos[latitude] × 111.32, y = la
 
 ## Note on dates (2026-12-13)
 Dates in entry headings are Japan Standard Time (UTC+9); git commit timestamps are shown in UTC. D-07 to D-09 are dated 2026-12-13 JST and were committed on 2026-12-12 UTC.
+
+## D-10 (2026-12-13 JST; secondary-medical-area outcome analysis, committed before the area-level outcome file is opened)
+Purpose: retest the access-gap/out-of-hours-care association (D-07) with ~330 secondary medical areas instead of 47 prefectures. Ecological, secondary, not confirmatory.
+Units: secondary medical areas as defined on 1 April 2024 (MHLW municipality–area correspondence table, 001741420.pdf). Each 500 m cell is assigned to the municipality of its nearest clinic of any department (as for the bootstrap clusters) and then to that municipality's area. Areas with no populated cell are dropped.
+Exposures (per area, primary June 2026 access matrix, great-circle 4 km): X1 = population-weighted share of daytime slots (Mon–Sat 09:00–17:30) without an open internal-medicine clinic, all residents (no clinic within 4 km = 100%); X2 = the same for weekday evenings (Mon–Fri 18:00–21:00).
+Outcome: Y1 = NDB Open Data 11th release (with public-expense claims, FY2024), "初再診料_二次医療圏別算定回数", the same 33 outpatient out-of-hours, holiday, late-night and special out-of-hours add-on items (including infant and paediatric versions) used in D-07, summed, per 1,000 residents (2020 census). Suppressed counts (<10) set to 0. NDB areas refer to the location of the treating facility.
+Covariates: share aged ≥65; log population-weighted mean cell population.
+Primary model: OLS of z-scored Y1 on z-scored exposure and covariates with prefecture fixed effects; standard errors clustered by prefecture (47 clusters, CR1 with small-sample t on 46 df); 95% CIs. H9: X1→Y1 > 0; H10: X2→Y1 > 0; Holm correction across the 2 tests, two-sided α = .05.
+Secondary: (a) the same model without prefecture fixed effects (HC3); (b) adding hospitals with any outpatient department per 100,000 residents (Medical Information Net hospital file, June 2026) as a covariate; (c) Spearman correlations. Reported whatever the result.
