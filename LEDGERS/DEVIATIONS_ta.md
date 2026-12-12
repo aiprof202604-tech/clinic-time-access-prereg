@@ -37,3 +37,16 @@ Disclosures:
 4. k_eff with the national open share (D-04.5) was fixed after the data were seen; it is not described as preregistered.
 5. The H3 bootstrap interval (D-04.4) was added after review; the split range was the original analysis.
 Analyses to be run now: S5 (D-03) inside the reproducible pipeline; S2 with all hospital departments; descriptive outputs for every number in the text (gap concentration by k, H4 tertile populations and median k, decile table); equivalent number of independent clinics against slot-specific independence (secondary); count of clinics matched only through psychosomatic medicine (shinryo-naika); in the counterfactual, coverage on other weekday afternoons is reported alongside Thursday.
+
+## D-07 (2026-12-13, added secondary analyses; written and committed before any outcome file was downloaded)
+Purpose: test whether time-of-week access gaps are associated with after-hours care use, and assess bias from clinics missing in the open data. Ecological, secondary, not confirmatory.
+
+Exposures (per prefecture, from the primary June 2026 access matrix; each cell assigned to the prefecture of its nearest clinic of any department):
+- X1 = population-weighted share of daytime slots (Mon–Sat 09:00–17:30) without an open internal-medicine clinic within 4 km, all residents (cells without static access count as 100%).
+- X2 = the same for weekday evenings (Mon–Fri 18:00–21:00, 30 slots).
+Outcomes (per 1,000 residents, 2020 census population):
+- Y1 = NDB Open Data, 11th release (with public-expense receipts), prefecture-level claim counts of the out-of-hours, holiday, and late-night add-ons (時間外加算, 休日加算, 深夜加算, including the special out-of-hours add-on) to first-visit and revisit fees (初診料, 再診料, 外来診療料), summed.
+- Y2 = FDMA, persons transported by ambulance with mild severity (軽症) by prefecture, latest edition of the annual report (2024 data).
+Covariates: share of population aged ≥65 years; log of the population-weighted mean population of 500 m cells (experienced density).
+Model: OLS of each outcome on one exposure plus both covariates, HC3 standard errors, 95% CIs; Spearman correlation reported alongside. Hypotheses: H6 X1→Y1 > 0; H7 X2→Y1 > 0; H8 X1→Y2 > 0; Holm correction across the 3 tests (two-sided α = .05). Exposures and outcomes are standardised (z scores) for reporting.
+Missing clinics: prefecture coverage ratio = clinics in the facility file / general clinics in the MHLW dynamic survey (end of May 2026). Report its range, its Spearman correlation with X1, and H1/H4 recomputed in prefectures with ratio at or above the median.
