@@ -7,6 +7,6 @@ Author: Hiroyuki Tajima (ORCID 0000-0003-3817-4455). No individual data; no ethi
 ## Reproducing the results
 
 1. `python code/ta_fetch.py` — download the inputs into `raw/` (resumable, parallel, with progress).
-2. `python code/ta_confirm.py` — run every analysis; each task writes `results_json/<task>.json` and is skipped if it already exists (resume). Tasks: `inputs primary h2 h3 sens h5_2024 snapshots currency holiday explore added outcome verify final_desc`. Figures: `python code/ta_figures.py OUTDIR`. Edit `ROOT` in `code/ta_core.py` to point to your working folder. Needs about 8 GB of memory.
+2. `python code/ta_confirm.py` — run every analysis; each task writes `results_json/<task>.json` and is skipped if it already exists (resume). Tasks: `inputs primary h2 h3 sens h5_2024 snapshots currency holiday explore added outcome verify final_desc area`. Figures: `python code/ta_figures.py OUTDIR`. Edit `ROOT` in `code/ta_core.py` to point to your working folder. Needs about 8 GB of memory.
 
 `results/` holds the JSON outputs reported in the article. Results before the distance correction (D-09) are in the git history.

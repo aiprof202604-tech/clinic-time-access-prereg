@@ -6,7 +6,7 @@ Caches: facility matrices and neighbour lists are cached as npz in ROOT.
 Parallel: permutation and split loops use a process pool (workers = CPU count).
 Progress: timestamped lines per task and per block of iterations.
 """
-import os, sys, json, time
+import os, sys, json, time, re
 import numpy as np, pandas as pd
 from scipy.spatial import cKDTree
 from scipy.special import betaln
@@ -610,6 +610,76 @@ def T_final_desc():
                 h3_table_cells=None)
 
 TASKS['final_desc'] = T_final_desc
+
+
+def ols_cluster(y, X, groups, fe=True):
+    """OLS with optional group fixed effects; CR1 cluster-robust SE by group; t on G-1 df.
+    Returns coef/se/CI/p for the columns of X (FE and intercept not reported)."""
+    from scipy import stats
+    g = pd.factorize(groups)[0]; G = g.max() + 1
+    D = np.eye(G)[g][:, 1:] if fe else np.zeros((len(y), 0))
+    Xc = np.column_stack([np.ones(len(y)), X, D]); n, kx = Xc.shape
+    XtX = np.linalg.pinv(Xc.T @ Xc); b = XtX @ Xc.T @ y; e = y - Xc @ b
+    meat = np.zeros((kx, kx))
+    for j in range(G):
+        sj = Xc[g == j].T @ e[g == j]; meat += np.outer(sj, sj)
+    c = G / (G - 1) * (n - 1) / (n - kx); V = c * XtX @ meat @ XtX; se = np.sqrt(np.diag(V))
+    t = stats.t.ppf(0.975, G - 1); out = []
+    for i in range(1, 1 + X.shape[1]):
+        out.append(dict(b=float(b[i]), se=float(se[i]), lo=float(b[i] - t * se[i]), hi=float(b[i] + t * se[i]),
+                        p=float(2 * stats.t.sf(abs(b[i] / se[i]), G - 1))))
+    return out
+
+
+def ndb_area():
+    """Y1 at secondary-medical-area level (D-10): same 33 items as D-07, NDB 11th, by area of the treating facility."""
+    d = pd.read_excel(f"{tc.R}/outcome/area/shosai_area.xlsx", sheet_name='外来（加算）', header=None)
+    hdr = [str(v) for v in d.iloc[3]]; c0 = [i for i, v in enumerate(hdr) if v.startswith('01')][0]
+    name = d.iloc[:, c0 - 4].astype(str)
+    sel = name.str.contains('時間外加算|休日加算|深夜加算|夜間加算|時間外特例医療機関加算') & ~name.str.contains('対応加算|夜間・早朝|（入院）')
+    codes = [str(v) for v in d.iloc[4]]; cols = [i for i in range(c0, d.shape[1]) if re.fullmatch(r'\d{4}', codes[i].strip())]
+    raw = d.loc[sel, cols]
+    nonnum = sorted({str(v) for v in raw.values.ravel() if pd.isna(pd.to_numeric(v, errors='coerce'))})
+    assert set(nonnum) <= {'-', '‐', '－', 'nan', ''}, nonnum
+    vals = raw.apply(lambda c: pd.to_numeric(c, errors='coerce')).fillna(0).astype(float)
+    return dict(zip([codes[i].strip() for i in cols], vals.sum(0).values)), int(sel.sum())
+
+
+def T_area():
+    from scipy.stats import spearmanr
+    m = mesh(); w = m['pop']; z = np.load(f"{ROOT}/primary_state.npz"); slot = z['slot']
+    cm = cell_cluster(facilities(dept='.'))
+    mp = {r['muni']: r['area'] for r in json.load(open(f"{tc.R}/outcome/area/muni_area_r6.json"))}
+    carea = np.array([mp[c] for c in cm])
+    ev = np.array(sum([tc.sl(d, 18, 21) for d in range(5)], []))
+    g1 = 1 - slot[:, WIN].mean(1); g2 = 1 - slot[:, ev].mean(1)
+    df = pd.DataFrame(dict(area=carea, w=w, g1w=g1 * w, g2w=g2 * w, a65=m['p65'], ww=w * w))
+    A = df.groupby('area').sum()
+    A['X1'] = A.g1w / A.w * 100; A['X2'] = A.g2w / A.w * 100; A['age65'] = A.a65 / A.w * 100; A['logdens'] = np.log(A.ww / A.w)
+    y, nitems = ndb_area(); A['Y1'] = pd.Series(y) / A.w * 1000
+    Fh = facilities(dept='.', hospitals=True); harea = pd.Series([mp.get(c) for c in Fh['muni']]).value_counts()
+    A['hosp100k'] = harea.reindex(A.index).fillna(0) / A.w * 1e5
+    A['pref'] = [a[:2] for a in A.index]
+    A = A[A.w > 0].dropna(subset=['Y1'])
+    zs = lambda v: ((v - v.mean()) / v.std(ddof=1)).values
+    res = dict(n_areas=int(len(A)), n_items=nitems, areas_in_ndb=len(y), areas_missing_in_ndb=sorted(set(A.index) - set(y))[:10])
+    for h, x in (('H9_X1', 'X1'), ('H10_X2', 'X2')):
+        X = np.column_stack([zs(A[x]), zs(A.age65), zs(A.logdens)])
+        prim = ols_cluster(zs(A.Y1), X, A.pref.values, fe=True)
+        nofe = ols_hc3(zs(A.Y1), X)
+        Xh = np.column_stack([X, zs(A.hosp100k)]); hos = ols_cluster(zs(A.Y1), Xh, A.pref.values, fe=True)
+        rho, pr = spearmanr(A[x], A.Y1)
+        res[h] = dict(primary_fe=prim[0], covariates_fe=dict(age65=prim[1], logdens=prim[2]), no_fe_hc3=nofe[1],
+                      with_hospitals_fe=hos[0], hospitals_coef=hos[3], spearman=float(rho), spearman_p=float(pr))
+    ps = sorted([(res[h]['primary_fe']['p'], h) for h in ('H9_X1', 'H10_X2')]); run = 0.0
+    for j, (pv, h) in enumerate(ps):
+        run = max(run, min(1.0, (2 - j) * pv)); res[h]['p_holm'] = float(run)
+    res['Y1_summary'] = dict(mean=float(A.Y1.mean()), sd=float(A.Y1.std()), min=float(A.Y1.min()), max=float(A.Y1.max()))
+    res['X_summary'] = dict(X1_mean=float(A.X1.mean()), X1_sd=float(A.X1.std()), X2_mean=float(A.X2.mean()), X2_sd=float(A.X2.std()))
+    res['table'] = A[['w', 'X1', 'X2', 'age65', 'logdens', 'Y1', 'hosp100k', 'pref']].reset_index().to_dict('records')
+    return res
+
+TASKS['area'] = T_area
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(TASKS)
