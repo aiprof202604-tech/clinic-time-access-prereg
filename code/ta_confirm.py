@@ -46,7 +46,7 @@ def mesh():
     return _M
 
 
-def build_open_cols(hrs, dept, kind='診療', exact=False):
+def build_open_cols(hrs, dept, kind='診療', exact=False, strict=False):
     """Weekly open matrix (n, 7, 48). Slot open if a session fully covers it; midnight spill handled."""
     h = hrs[hrs['診療科目名'] == dept] if exact else hrs[hrs['診療科目名'].str.contains(dept, na=False, regex=True)]
     ids = h.ID.unique(); idx = {k: i for i, k in enumerate(ids)}
@@ -56,6 +56,7 @@ def build_open_cols(hrs, dept, kind='診療', exact=False):
         for i, x, y in zip(row, a, b):
             if x is None or y is None or pd.isna(x) or pd.isna(y): continue
             x = int(x); y = int(y)
+            if strict and (x == y or (y - x) % 1440 >= 720): continue  # S5: implausible sessions dropped
             if y <= x: y += 1440
             for s in range(48):
                 s0 = s * 30; s1 = s0 + 30
@@ -75,15 +76,15 @@ def holiday_open(hrs, ids, dept):
     return H
 
 
-def facilities(date='20260601', dept='内科', kind='診療', exact=False, hospitals=False):
-    tag = f"{date}_{'x' if exact else 'a'}{dept}_{kind}_{'h' if hospitals else 'c'}"
+def facilities(date='20260601', dept='内科', kind='診療', exact=False, hospitals=False, strict=False):
+    tag = f"{date}_{'x' if exact else 'a'}{dept}_{kind}_{'h' if hospitals else 'c'}{'_strict' if strict else ''}"
     cache = f"{ROOT}/fac_{tag}.npz"
     if os.path.exists(cache):
         z = np.load(cache, allow_pickle=True); return {k: z[k] for k in z.files}
     pre, nm = ('01', 'hospital') if hospitals else ('02', 'clinic')
     fac = tc.readzip(f"{tc.R}/navii/{pre}-1_{nm}_facility_info_{date}.zip").drop_duplicates('ID').set_index('ID')
     hrs = tc.readzip(f"{tc.R}/navii/{pre}-2_{nm}_speciality_hours_{date}.zip")
-    ids, O = build_open_cols(hrs, dept, kind, exact)
+    ids, O = build_open_cols(hrs, dept, kind, exact, strict)
     n_listed = len(ids); keep = O.any((1, 2)); ids, O = ids[keep], O[keep]
     f = fac.reindex(ids)
     C = np.c_[pd.to_numeric(f['所在地座標（緯度）'], errors='coerce'), pd.to_numeric(f['所在地座標（経度）'], errors='coerce')]
@@ -466,6 +467,44 @@ def T_explore():
 
 TASKS = dict(inputs=T_inputs, primary=T_primary, h2=T_h2, h3=T_h3, sens=T_sens, h5_2024=T_h5_2024,
              snapshots=T_snapshots, currency=T_currency, holiday=T_holiday, explore=T_explore)
+
+
+def T_added():
+    m = mesh(); F = facilities(); w = m['pop']; out = {}
+    Fs = facilities(strict=True); out['S5_strict'], *_ = summary(Fs, tag='s5'); out['S5_strict']['clinics'] = int(Fs['n_final'])
+    Fha = facilities(dept='.', hospitals=True); out['S2_all_hospital_depts'], *_ = summary(merge(F, Fha), tag='s2all')
+    out['S2_all_hospital_depts']['hospitals'] = int(Fha['n_final'])
+    # psychosomatic-only matches
+    hrs = tc.readzip(f"{tc.R}/navii/02-2_clinic_speciality_hours_20260601.zip")
+    h = hrs[hrs['診療科目名'].str.contains('内科', na=False)]
+    only = h.groupby('ID')['診療科目名'].apply(lambda x: set(x) <= {'心療内科'})
+    out['psychosomatic_only_clinics'] = int(only.sum()); out['psychosomatic_only_in_primary'] = int(np.isin(F['ids'], only[only].index).sum())
+    # descriptives behind text numbers
+    z = np.load(f"{ROOT}/primary_state.npz"); slot, k = z['slot'], z['k']; Gc = 1 - slot[:, WIN].mean(1); st = k > 0
+    g25 = st & (Gc >= .25)
+    out['gap25_share_k1_20'] = float(w[g25 & (k <= 20)].sum() / w[g25].sum() * 100)
+    out['pop_share_k1_20'] = float(w[(k >= 1) & (k <= 20)].sum() / w.sum() * 100)
+    out['mean_gap_k1_20'] = float(np.average(Gc[(k >= 1) & (k <= 20)], weights=w[(k >= 1) & (k <= 20)]) * 100)
+    out['mean_gap_k_gt20'] = float(np.average(Gc[k > 20], weights=w[k > 20]) * 100)
+    idx = np.where(st)[0]; t = pd.qcut(w[idx], 3, labels=False, duplicates='drop')
+    out['H4_tertiles'] = [dict(pop_M=float(w[idx][t == i].sum() / 1e6), cells=int((t == i).sum()),
+                               median_k_popweighted=float(k[idx][t == i][np.argsort(k[idx][t == i])][np.searchsorted(np.cumsum(w[idx][t == i][np.argsort(k[idx][t == i])]), w[idx][t == i].sum() / 2)]),
+                               gap=float(np.average(Gc[idx][t == i], weights=w[idx][t == i]) * 100)) for i in range(3)]
+    d = pd.qcut(w[idx], 10, labels=False, duplicates='drop')
+    out['deciles'] = [dict(decile=int(i + 1), gap=float(np.average(Gc[idx][d == i], weights=w[idx][d == i]) * 100),
+                           median_residents=float(np.median(w[idx][d == i]))) for i in range(int(d.max()) + 1)]
+    # equivalent independent clinics against slot-specific independence (secondary)
+    h3r = load('h3'); byk = pd.DataFrame(h3r['byk']); li = np.log(byk.ind.values); kk = byk.k.values
+    def kprime(o):
+        lo = np.log(o)
+        if lo > li[0]: return float(kk[0] + (lo - li[0]) / (li[1] - li[0]) * (kk[1] - kk[0]))
+        return float(np.interp(-lo, -li, kk))
+    out['kprime_slot_independence'] = {int(a): kprime(o) for a, o in zip(kk, byk.obs) if a in (2, 5, 10, 20)}
+    q = 1 - load('h3')['keff']['p_open_W']
+    out['keff_slot_independence_only'] = {int(a): float(np.log(i) / np.log(q)) for a, i in zip(kk, byk.ind) if a in (2, 20)}
+    return out
+
+TASKS['added'] = T_added
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(TASKS)
