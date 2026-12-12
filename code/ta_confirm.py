@@ -656,13 +656,26 @@ def T_area():
     df = pd.DataFrame(dict(area=carea, w=w, g1w=g1 * w, g2w=g2 * w, a65=m['p65'], ww=w * w))
     A = df.groupby('area').sum()
     A['X1'] = A.g1w / A.w * 100; A['X2'] = A.g2w / A.w * 100; A['age65'] = A.a65 / A.w * 100; A['logdens'] = np.log(A.ww / A.w)
-    y, nitems = ndb_area(); A['Y1'] = pd.Series(y) / A.w * 1000
+    y_old, nitems = ndb_area()
+    # D-11: NDB areas follow pre-2024 definitions in some prefectures (Akita); map each NDB area to the 2024 area
+    # containing all of its municipalities (April 2021 correspondence table for the old codes).
+    old = json.load(open(f"{tc.R}/outcome/area/muni_area_r3.json")); o2m = {}
+    for r in old: o2m.setdefault(r['area'], set()).add(r['muni'])
+    remap = {}
+    for code in y_old:
+        tg = {mp.get(mu) for mu in o2m.get(code, set())} - {None}
+        assert len(tg) <= 1, (code, tg); remap[code] = tg.pop() if tg else code
+    y = {}
+    for code, val in y_old.items(): y[remap[code]] = y.get(remap[code], 0) + val
+    changed = {k: v for k, v in remap.items() if k != v}
+    A['Y1'] = pd.Series(y) / A.w * 1000
     Fh = facilities(dept='.', hospitals=True); harea = pd.Series([mp.get(c) for c in Fh['muni']]).value_counts()
     A['hosp100k'] = harea.reindex(A.index).fillna(0) / A.w * 1e5
     A['pref'] = [a[:2] for a in A.index]
     A = A[A.w > 0].dropna(subset=['Y1'])
     zs = lambda v: ((v - v.mean()) / v.std(ddof=1)).values
-    res = dict(n_areas=int(len(A)), n_items=nitems, areas_in_ndb=len(y), areas_missing_in_ndb=sorted(set(A.index) - set(y))[:10])
+    res = dict(n_areas=int(len(A)), n_items=nitems, areas_in_ndb=len(y_old), areas_after_remap=len(y), remapped=changed,
+               areas_missing_in_ndb=sorted(set(A.index) - set(y))[:10], ndb_areas_unused=sorted(set(y) - set(A.index))[:10])
     for h, x in (('H9_X1', 'X1'), ('H10_X2', 'X2')):
         X = np.column_stack([zs(A[x]), zs(A.age65), zs(A.logdens)])
         prim = ols_cluster(zs(A.Y1), X, A.pref.values, fe=True)
