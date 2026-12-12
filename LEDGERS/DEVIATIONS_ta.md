@@ -28,3 +28,12 @@ Post hoc (exploratory, labelled as such): E1 general internal medicine only (dep
 ## D-05 (2026-12-12, before E5 and before the final H3 run)
 1. E5 is implemented as: each clinic that is closed throughout Thursday 14:00–17:30 and open throughout 14:00–17:30 on Monday, Tuesday, Wednesday and Friday moves its closed afternoon to one of those four days drawn at random and independently per clinic (20 draws). The phrase "within municipality" in D-04 is withdrawn.
 2. In H3, p for each cell is the slot-specific open share of the cell's own prefecture (prefecture of the nearest clinic of any department), as stated in D-01.
+
+## D-06 (2026-12-12, after a second internal review; written before the analyses below were run)
+Disclosures:
+1. Timing: D-01 to D-03 were written in the local log during the analysis but were committed to the public repository (f443ecd, 13:04 UTC) after the first confirmatory runs (cache files from 12:38 UTC). Their timing relative to the analyses therefore cannot be verified from the repository; the article states this.
+2. H2 inference uses the permutation test defined in §3 of the plan, not the cluster bootstrap named generically in §5.
+3. Sensitivity S2 added only the internal-medicine departments of hospitals; the plan said "all hospital outpatient departments". Both versions will be reported.
+4. k_eff with the national open share (D-04.5) was fixed after the data were seen; it is not described as preregistered.
+5. The H3 bootstrap interval (D-04.4) was added after review; the split range was the original analysis.
+Analyses to be run now: S5 (D-03) inside the reproducible pipeline; S2 with all hospital departments; descriptive outputs for every number in the text (gap concentration by k, H4 tertile populations and median k, decile table); equivalent number of independent clinics against slot-specific independence (secondary); count of clinics matched only through psychosomatic medicine (shinryo-naika); in the counterfactual, coverage on other weekday afternoons is reported alongside Thursday.
